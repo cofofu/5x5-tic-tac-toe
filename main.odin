@@ -9,10 +9,41 @@ BOARD_SIZE_IN_PIXELS :: 800
 BOARD_GRID_WIDTH :: 4
 CELL_PADDING :: 20
 
-Board_set :: bit_set[0..=24;u32]
+Board_Set :: bit_set[0..=24;u32]
 
 Board :: struct {
-	x,o : Board_set
+	x,o : Board_Set
+}
+
+LANES := [?]Board_Set{
+	{0, 1, 2, 3},
+	{1, 2, 3, 4},
+	{5, 6, 7, 8},
+	{6, 7, 8, 9},
+	{10, 11, 12, 13},
+	{11, 12, 13, 14},
+	{15, 16, 17, 18},
+	{16, 17, 18, 19},
+	{20, 21, 22, 23},
+	{21, 22, 23, 24},
+	{0, 5, 10, 15},
+	{1, 6, 11, 16},
+	{2, 7, 12, 17},
+	{3, 8, 13, 18},
+	{4, 9, 14, 19},
+	{5, 10, 15, 20},
+	{6, 11, 16, 21},
+	{7, 12, 17, 22},
+	{8, 13, 18, 23},
+	{9, 14, 19, 24},
+	{0, 6, 12, 18},
+	{1, 7, 13, 19},
+	{5, 11, 17, 23},
+	{6, 12, 18, 24},
+	{15, 11, 7, 3},
+	{16, 12, 8, 4},
+	{20, 16, 12, 8},
+	{21, 17, 13, 9},
 }
 
 main :: proc() {
@@ -46,6 +77,11 @@ main :: proc() {
 	clicked_cell := -1
 	hover_cell := -1
 	current_player_x := true
+	game_ended := false
+	victory_lane := -1
+
+
+
 	for running {
 
 		// event handling:
@@ -71,9 +107,19 @@ main :: proc() {
 
 		// update:
 
-		if clicked_cell != -1 && (clicked_cell not_in (board.x + board.o)) {
+		if !game_ended && clicked_cell != -1 && (clicked_cell not_in (board.x + board.o)) {
 			current_player_board := &board.x if current_player_x else &board.o    
 			current_player_board^ = current_player_board^ + {clicked_cell}
+			won, won_on_lane := check_for_victory(current_player_board^)
+			if won {
+				game_ended = true
+				victory_lane = won_on_lane
+				fmt.println("game ended in a victory for ", "X" if current_player_x else "O")
+			}
+			if check_for_draw(board.x, board.o) {
+				game_ended = true
+				fmt.print("game ended in a draw")
+			}
 			clicked_cell = -1
 			current_player_x = !current_player_x
 		}
@@ -84,17 +130,33 @@ main :: proc() {
 
 		draw_board_grid(renderer)
 
+
+		current_player_texture := texture_x if current_player_x else texture_o
+		current_player_color := X_COLOR if current_player_x else O_COLOR
+
 		for i in 0..=24  {
+			alpha : u8 = 0xFF
+			if game_ended {
+				if victory_lane == -1 {
+					// draw
+					alpha = 0x55
+				} else {
+					if i not_in LANES[victory_lane] {
+						alpha = 0x55
+					}
+				}
+
+			}
 			if i in board.x {
-				draw_board_mark(i, renderer, texture_x, X_COLOR, 0xFF)
+				draw_board_mark(i, renderer, texture_x, X_COLOR, alpha)
 			}
 			if i in board.o {
-				draw_board_mark(i, renderer, texture_o, O_COLOR, 0xFF)
+				draw_board_mark(i, renderer, texture_o, O_COLOR, alpha)
 			}
 		}
 
-		if hover_cell != -1 && (hover_cell not_in (board.x + board.o)) {
-			draw_board_mark(hover_cell, renderer, texture_x if current_player_x else texture_o , X_COLOR if current_player_x else O_COLOR, 0x7F)
+		if !game_ended && hover_cell != -1 && (hover_cell not_in (board.x + board.o)) {
+			draw_board_mark(hover_cell, renderer, current_player_texture , current_player_color, 0x7F)
 		}
 
 
@@ -130,6 +192,7 @@ load_texture_from_file :: proc(renderer: ^sdl.Renderer, filename : cstring) -> ^
 	if surface == nil {
 		panic(fmt.tprintf("cannot load file %s", filename))
 	}
+	defer sdl.DestroySurface(surface)
 	texture := sdl.CreateTextureFromSurface(renderer, surface)
 	if texture == nil {
 		panic(fmt.tprintf("cannot create texture from surface for file &s", filename))
@@ -162,8 +225,24 @@ mouse_coord_to_cell :: proc(x, y : f32) -> int {
 	row := 5 * y / BOARD_SIZE_IN_PIXELS
 	col := 5 * x / BOARD_SIZE_IN_PIXELS
 
-	if row >= 0 && row <= 5 && col >= 0 && col <= 5 {
+	if row >= 0 && row < 5 && col >= 0 && col < 5 {
 		return int(row)*5 + int(col)
 	}
 	return -1;
 }
+
+check_for_victory :: proc(b : Board_Set) -> (bool, int) {
+	for lane, index in LANES {
+		if b >= lane {
+			return true, index
+		}
+	}
+	return false, -1
+}
+
+check_for_draw :: proc(b1, b2 : Board_Set) -> bool {
+	return card(b1+b2)==25
+}
+
+
+
